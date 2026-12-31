@@ -1,5 +1,29 @@
 require "../../spec_helper"
 
+module MockReturnTypes
+  class Sibling
+  end
+
+  alias Result = Sibling
+
+  abstract class Base
+    abstract def sibling : Sibling
+    abstract def result : Result
+  end
+end
+
+private mock NestedMock < MockReturnTypes::Base
+
+describe NestedMock do
+  it "resolves sibling types and aliases in the declaring namespace" do
+    instance = NestedMock.new
+    value = MockReturnTypes::Sibling.new
+    define_stubs(instance, sibling: value, result: value)
+    instance.sibling.should be(value)
+    instance.result.should be(value)
+  end
+end
+
 private abstract class OriginalClass
   def method
     :original_class
