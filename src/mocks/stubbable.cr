@@ -150,6 +150,7 @@ module Mocks
          # behavior - Default behavior of the method without a stub.
          # type - Type to return by the stub.
          # receiver - Type name for class methods, nil otherwise.
+         # owner - The ancestor that declared an inherited method.
 
          # Add methods from the current type.
          # This must be done first so that the previous definition is used instead of one from an ancestor.
@@ -172,6 +173,7 @@ module Mocks
              type:     (method.abstract? ? :infer : :previous_def),
              receiver: nil,
              original: :previous_def,
+             owner:    nil,
            }
          end
 
@@ -193,6 +195,7 @@ module Mocks
              type:     :previous_def,
              receiver: :self,
              original: :previous_def,
+             owner:    nil,
            }
          end
 
@@ -237,6 +240,7 @@ module Mocks
                    type:     (method.abstract? ? :infer : :super),
                    receiver: receiver,
                    original: :super,
+                   owner:    ancestor,
                  }
                end
              end
@@ -267,15 +271,24 @@ module Mocks
       # Redefine virtually all methods to support stubs.
       # FIXME: Reuse method signature generation code.
       {% for definition in definitions %}
-        {% method, behavior, type, receiver, original = definition.values
-           visibility = method.visibility %}
+        {% method, behavior, type, receiver, original, owner = definition.values
+           visibility = method.visibility
+           return_type = method.return_type
+           # The mock may be outside the namespace where the method was declared.
+           if owner && return_type.is_a?(Path) && !return_type.global? && !return_type.resolve?
+             names = owner.name(generic_args: false).split("::")
+             candidates = (1...names.size).to_a.map do |depth|
+               parse_type("::#{names[0...(names.size - depth)].join("::").id}::#{return_type}")
+             end
+             return_type = candidates.find(&.resolve?) || return_type
+           end %}
         {% begin %}
           @[::Mocks::Stubbed]
           {{ visibility.id if visibility != :public }} def {{ "self.".id if receiver }}{{ method.name }}({% for arg, i in method.args %}
             {% if i == method.splat_index %}*{% end %}{{ arg }}, {% end %}{% if method.double_splat %}**{{ method.double_splat }}, {% end %}
             {% if method.block_arg %}&{{ method.block_arg }}{% elsif method.accepts_block? %}&{% end %}
-          ){% if method.return_type %} : {{ method.return_type }}{% end %}{% unless method.free_vars.empty? %} forall {{ method.free_vars.splat }}{% end %}
-            stubbed_method_body({{ behavior }}, as: {{ method.return_type || type }},
+          ){% if return_type %} : {{ return_type }}{% end %}{% unless method.free_vars.empty? %} forall {{ method.free_vars.splat }}{% end %}
+            stubbed_method_body({{ behavior }}, as: {{ return_type || type }},
               {% if !method.abstract? %}original: {{ original }},{% end %}
               {% if method.block_arg && method.block_arg.name && method.block_arg.name.size > 0 %}captured_block_name: {{ method.block_arg.name }}{% end %}
             ) {{ block }}
